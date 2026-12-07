@@ -39,13 +39,6 @@ export function assertAbsoluteUrl(value: string, fieldName: string): string {
   return trimmed;
 }
 
-export function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> {
-  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-
-  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
-}
-
 export function base64UrlEncode(input: Uint8Array): string {
   return btoa(String.fromCharCode(...input))
     .replace(/\+/g, '-')
