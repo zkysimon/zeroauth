@@ -17,7 +17,7 @@ This is intentionally unsafe for production use. There is no user directory, no 
 - `POST /authorize` (confirms an account or validates the password, then redirects with a code)
 - `POST /token`
 - `GET /userinfo`
-- `GET /healthz`
+- `GET /healthz` — configuration and signing-key import readiness (200 or 503); does not probe Durable Object storage.
 - `GET /change-password`
 
 ## Security model

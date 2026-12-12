@@ -18,8 +18,11 @@ export class MemoryStorage implements StorageLike {
     return this.#entries.delete(key);
   }
 
-  async list<T = unknown>(): Promise<Map<string, T>> {
-    return new Map(this.#entries) as Map<string, T>;
+  async list<T = unknown>(options?: { startAfter: string; limit: number }): Promise<Map<string, T>> {
+    const keys = [...this.#entries.keys()].sort()
+      .filter((key) => !options || key > options.startAfter)
+      .slice(0, options?.limit);
+    return new Map(keys.map((key) => [key, this.#entries.get(key) as T]));
   }
 }
 

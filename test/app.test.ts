@@ -1154,7 +1154,7 @@ test('authorize requests are rate limited per client IP', async () => {
 test('an invalid issuer surfaces a JSON configuration error instead of throwing', async () => {
   const env = await createTestEnv({ ZEROAUTH_ISSUER: 'http://insecure.example' });
 
-  const response = await handleRequest(new Request('https://zeroauth.example/healthz'), env);
+  const response = await handleRequest(new Request('https://zeroauth.example/jwks.json'), env);
 
   assert.equal(response.status, 500);
   const payload = (await response.json()) as Record<string, unknown>;
@@ -1333,7 +1333,49 @@ test('expired entries are removed by the sweep', async () => {
   await store.putCode('expired-code', sampleRecord, 0);
   await store.putCode('live-code', sampleRecord, 60);
 
-  assert.equal(await store.sweepExpired(), 1);
+  assert.deepEqual(await store.sweepExpired(), { removed: 1, more: false });
   assert.equal(await store.consumeCode('expired-code'), null);
   assert.ok(await store.consumeCode('live-code'));
+});
+
+test('readiness requires an importable private signing key and hides errors', async () => {
+  const env = await createTestEnv();
+  const check = async (overrides: Partial<Env>, ok: boolean) => {
+    const response = await handleRequest(new Request('https://zeroauth.example/healthz'), {
+      ...env, ...overrides,
+    });
+    assert.equal(response.status, ok ? 200 : 503);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.deepEqual(await response.json(), { ok, service: 'zeroauth' });
+  };
+  await check({}, true);
+  await check({ ZEROAUTH_ISSUER: 'http://insecure.example' }, false);
+  await check({ ZEROAUTH_PRIVATE_JWK: '{' }, false);
+  const { publicKey } = await generateKeyPair('ES256', { extractable: true });
+  const jwk = await exportJWK(publicKey);
+  await check({ ZEROAUTH_PRIVATE_JWK: JSON.stringify(jwk) }, false);
+  await check({ ZEROAUTH_PRIVATE_JWK: JSON.stringify({ ...jwk, d: 'bad' }) }, false);
+});
+
+test('unrelated requests never start a rejected signing import', async () => {
+  const env = await createTestEnv({ ZEROAUTH_PRIVATE_JWK: '{"kty":"unknown"}' });
+  const response = await handleRequest(new Request('https://zeroauth.example/missing'), env);
+  assert.equal(response.status, 404);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});
+
+test('sweep resumes after eviction and a deleted cursor key without skipping live rows', async () => {
+  const storage = new MemoryStorage();
+  const store = new AuthState(storage);
+  for (let i = 0; i < 205; i++) {
+    await store.putCode(String(i).padStart(3, '0'), sampleRecord, i < 100 ? 60 : 0);
+  }
+  assert.deepEqual(await store.sweepExpired(), { removed: 0, more: true });
+  assert.deepEqual(await new AuthState(storage).sweepExpired(), { removed: 100, more: true });
+  await store.putCode('000-early', sampleRecord, 0);
+  assert.deepEqual(await new AuthState(storage).sweepExpired(), { removed: 5, more: false });
+  assert.deepEqual(await store.sweepExpired(), { removed: 1, more: true });
+  assert.deepEqual(await store.sweepExpired(), { removed: 0, more: false });
+  assert.equal((await storage.list()).size, 100);
+  assert.ok(await store.consumeCode('099'));
 });

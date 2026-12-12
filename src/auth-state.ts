@@ -3,6 +3,9 @@ import type { RateLimitResult, ZeroAuthStore } from './store-types.ts';
 import type { AuthorizationCodeRecord, PendingLoginRecord } from './types.ts';
 import { randomToken } from './utils.ts';
 
+// Sort before all four record prefixes and exclude this metadata from the scan.
+const SWEEP_CURSOR = '!sweep';
+const PAGE_SIZE = 100;
 const CODE_PREFIX = 'code:';
 const PENDING_LOGIN_PREFIX = 'pending:';
 const FAILED_LOGIN_PREFIX = 'failed:';
@@ -21,7 +24,7 @@ export interface StorageLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
-  list<T = unknown>(options?: { prefix?: string }): Promise<Map<string, T>>;
+  list<T = unknown>(options?: { startAfter: string; limit: number }): Promise<Map<string, T>>;
 }
 
 function isExpired(entry: unknown, nowMs: number): boolean {
@@ -176,21 +179,30 @@ export class AuthState implements ZeroAuthStore {
     return { allowed: true, retryAfterSeconds: 0 };
   }
 
-  /**
-   * Removes expired entries. Durable Object storage has no native TTL, so the alarm
-   * handler calls this periodically.
-   */
-  async sweepExpired(nowMs = Date.now()): Promise<number> {
-    const entries = await this.#storage.list();
+  // One bounded page per alarm. A persisted cursor survives eviction and deletion
+  // of the last visited key. Newly inserted earlier keys wait until the next pass.
+  async sweepExpired(nowMs = Date.now()): Promise<{ removed: number; more: boolean }> {
+    const cursor = await this.#storage.get<string>(SWEEP_CURSOR);
+    const entries = await this.#storage.list({
+      startAfter: cursor ?? SWEEP_CURSOR,
+      limit: PAGE_SIZE,
+    });
     let removed = 0;
+    let lastKey = '';
 
     for (const [key, entry] of entries) {
-      if (isExpired(entry, nowMs)) {
-        await this.#storage.delete(key);
+      lastKey = key;
+      if (isExpired(entry, nowMs) && await this.#storage.delete(key)) {
         removed += 1;
       }
     }
 
-    return removed;
+    const more = entries.size === PAGE_SIZE;
+    if (more) {
+      await this.#storage.put(SWEEP_CURSOR, lastKey);
+    } else if (cursor) {
+      await this.#storage.delete(SWEEP_CURSOR);
+    }
+    return { removed, more };
   }
 }

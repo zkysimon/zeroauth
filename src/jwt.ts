@@ -97,6 +97,10 @@ export async function buildSigningContext(config: RuntimeConfig): Promise<Signin
       importJWK(publicJwk, alg),
     ]);
 
+    if (!('type' in privateKey) || privateKey.type !== 'private' || !privateKey.usages.includes('sign')) {
+      throw new ConfigurationError('A private signing key is required');
+    }
+
     return {
       alg,
       kid: config.kid,

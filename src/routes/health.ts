@@ -1,11 +1,18 @@
-import { jsonResponse } from '../utils.ts';
+import { readConfig } from '../config.ts';
+import { buildSigningContext } from '../jwt.ts';
+import type { Env } from '../types.ts';
+import { jsonResponse, noStoreHeaders } from '../utils.ts';
 
-export function handleHealth(): Response {
+export async function handleHealth(env: Env): Promise<Response> {
+  let ok = false;
+  try {
+    await buildSigningContext(await readConfig(env));
+    ok = true;
+  } catch {
+    // Public readiness must not disclose configuration or cryptographic errors.
+  }
   return jsonResponse(
-    {
-      ok: true,
-      service: 'zeroauth',
-    },
-    { status: 200 },
+    { ok, service: 'zeroauth' },
+    { headers: noStoreHeaders(), status: ok ? 200 : 503 },
   );
 }

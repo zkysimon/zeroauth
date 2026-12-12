@@ -29,8 +29,16 @@ export class AuthStore extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    await this.#state.sweepExpired();
+    // Schedule first so even a failed sweep leaves a future maintenance alarm.
     await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    // Snapshot, deletions, and cursor must commit together; a live request may
+    // otherwise refresh an entry between its examination and deletion.
+    const sweep = await this.ctx.storage.transaction((txn) =>
+      new AuthState(txn as unknown as StorageLike).sweepExpired(),
+    );
+    if (sweep.more) {
+      await this.ctx.storage.setAlarm(Date.now() + 1_000);
+    }
   }
 
   putCode(code: string, record: AuthorizationCodeRecord, ttlSeconds: number): Promise<void> {

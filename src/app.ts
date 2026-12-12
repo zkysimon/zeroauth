@@ -8,7 +8,7 @@ import { buildSigningContext } from './jwt.ts';
 import { readConfig } from './config.ts';
 import { getStore } from './store.ts';
 import { ConfigurationError, OAuthError } from './errors.ts';
-import type { Env, RuntimeConfig, SigningContext } from './types.ts';
+import type { Env, RuntimeConfig } from './types.ts';
 import { appendQueryParameters, jsonResponse, noStoreHeaders } from './utils.ts';
 
 function oauthErrorResponse(error: OAuthError): Response {
@@ -77,6 +77,11 @@ function notFoundResponse(): Response {
 }
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/healthz') {
+    return handleHealth(env);
+  }
+
   let config: RuntimeConfig;
 
   try {
@@ -89,22 +94,18 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     throw error;
   }
 
-  const signingContextPromise = buildSigningContext(config);
-  const signingContext = (): Promise<SigningContext> => signingContextPromise;
   const store = getStore(env);
-
-  const url = new URL(request.url);
 
   try {
     if (request.method === 'GET' && url.pathname === '/.well-known/openid-configuration') {
-      return jsonResponse(buildDiscoveryDocument(config, await signingContext()), {
+      return jsonResponse(buildDiscoveryDocument(config, await buildSigningContext(config)), {
         headers: noStoreHeaders(),
         status: 200,
       });
     }
 
     if (request.method === 'GET' && url.pathname === '/jwks.json') {
-      return jsonResponse(buildJwks(await signingContext()), {
+      return jsonResponse(buildJwks(await buildSigningContext(config)), {
         headers: noStoreHeaders(),
         status: 200,
       });
@@ -119,19 +120,15 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     }
 
     if (request.method === 'POST' && url.pathname === '/token') {
-      return await handleToken(request, config, await signingContext(), store);
+      return await handleToken(request, config, await buildSigningContext(config), store);
     }
 
     if (request.method === 'GET' && url.pathname === '/userinfo') {
-      return await handleUserInfo(request, config, await signingContext());
+      return await handleUserInfo(request, config, await buildSigningContext(config));
     }
 
     if (request.method === 'GET' && url.pathname === '/change-password') {
       return handleChangePassword();
-    }
-
-    if (request.method === 'GET' && url.pathname === '/healthz') {
-      return handleHealth();
     }
 
     return notFoundResponse();
