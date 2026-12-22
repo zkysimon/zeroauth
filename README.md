@@ -58,20 +58,20 @@ Authorization codes, pending logins and counters live in a single Durable Object
 
 ## Prerequisites
 
-- Node.js 22+
+- Node.js 22.19.0 or later (for the local and CI toolchain)
 - A Cloudflare Workers account (Durable Objects are included; `wrangler deploy` applies the migration)
 - An OIDC relying party you can configure (any client that accepts a custom issuer, client ID and secret)
 
 ## Install
 
 ```bash
-npm install
+npm ci --engine-strict
 ```
 
 ## Local quick start
 
 ```bash
-npm install
+npm ci --engine-strict
 cp .dev.vars.example .dev.vars
 node scripts/generate-jwk.mjs   # paste kid + privateJwk into .dev.vars
 npm run dev -- --local --port 8787
